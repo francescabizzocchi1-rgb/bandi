@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Career, PhD & Bandi Monitor — Francesca Bizzocchi (LM-6)</title>
+    <title>Career, PhD, Pre-Doc & Borse Monitor — Francesca Bizzocchi (LM-6)</title>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f5f9; color: #1e293b; margin: 0; padding: 20px; }
         .container { max-width: 1180px; margin: 0 auto; background: white; padding: 28px; border-radius: 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
@@ -30,24 +30,25 @@
         .grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 10px; }
         .card-link { display: block; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; text-decoration: none; color: #0f172a; transition: all 0.15s; }
         .card-link:hover { border-color: #2563eb; background: #eff6ff; transform: translateY(-1px); }
+        .card-link.highlight { border-color: #93c5fd; background: #eff6ff; }
         .card-title { font-weight: 700; font-size: 0.92rem; margin-bottom: 3px; }
         .card-sub { font-size: 0.78rem; color: #64748b; }
     </style>
 </head>
 <body>
     <div class="container">
-        <h1>🧬 Monitor Opportunità Junior, Dottorati & Pharma — Francesca Bizzocchi</h1>
+        <h1>🧬 Monitor Dottorati (PhD), Pre-Doc, Borse & Pharma Junior — Francesca Bizzocchi</h1>
         <div class="meta">
             <strong>Profilo:</strong> Biologa Abilitata (LM-6) &bull; Master in Patologia Molecolare Predittiva in Oncologia (UniTO) &bull; NGS, PCR/FISH, Colture hPSC 2D/3D, Microscopia Confocale<br>
-            <strong>Target:</strong> Bandi di Dottorato (PhD), Borse/Assegni Atenei & IRCCS (Gazzetta Ufficiale / CNR), Posizioni Junior Pharma/Biotech (Nord, Centro, Lazio, Campania e Abruzzo)<br>
-            <strong>Ultimo aggiornamento automatico:</strong> 11/12/2026 alle 13:14 (5 opportunità trovate)
+            <strong>Filtro attivo:</strong> Dottorati (PhD), Pre-Doctoral Fellowships, Borse di Studio, Assegni di Ricerca e posizioni Junior Pharma/Biotech &bull; Nord, Centro, Lazio, Campania e Abruzzo<br>
+            <strong>Ultimo aggiornamento automatico:</strong> 11/12/2026 alle 13:22 (1 opportunità junior/PhD/borse trovate)
         </div>
 
         <div class="filter-bar">
             <span style="font-size:0.82rem; font-weight:700; color:#475569; margin-right:4px;">FILTRA RISULTATI:</span>
-            <button class="fbtn active" onclick="filtraTabella('tutti', this)">Tutti (5)</button>
-            <button class="fbtn" onclick="filtraTabella('phd', this)">🎓 Dottorati (PhD)</button>
-            <button class="fbtn" onclick="filtraTabella('ricerca', this)">🔬 Atenei & Ricerca</button>
+            <button class="fbtn active" onclick="filtraTabella('tutti', this)">Tutti (1)</button>
+            <button class="fbtn" onclick="filtraTabella('phd', this)">🎓 Dottorati / Pre-Doc</button>
+            <button class="fbtn" onclick="filtraTabella('ricerca', this)">🔬 Borse di Studio & Assegni</button>
             <button class="fbtn" onclick="filtraTabella('pharma', this)">💊 Pharma & Biotech</button>
         </div>
 
@@ -64,80 +65,92 @@
                 
         <tr class="riga-bando" data-categoria="ricerca">
             <td>
-                <span class="badge badge-ricerca">🔬 Ricerca / Atenei</span><br>
-                <strong>Università di Bologna</strong><br>
-                <span class="regione">Emilia-Romagna</span>
+                <span class="badge badge-ricerca">🔬 Borse & Assegni Ricerca</span><br>
+                <strong>IRCCS Centro di Riferimento Oncologico di Aviano</strong><br>
+                <span class="regione">Friuli-Venezia Giulia</span>
             </td>
             <td>
-                <div class="titolo">UNIVERSITA' DI BOLOGNA «ALMA MATER STUDIORUM» - CONCORSO</div>
-                <div class="requisito">🧬 Posizione di ricerca junior adatta a laureati LM-6 in ambito universitario.</div>
+                <div class="titolo">IRCCS - CENTRO DI RIFERIMENTO ONCOLOGICO DI AVIANO - CONCORSO (scad. 3 gennaio 2027)</div>
+                <div class="requisito">🧬 Borsa o concorso junior in oncologia molecolare adatto a laureata LM-6.</div>
             </td>
             <td class="scadenza">2027-01-03</td>
-            <td><a href="http://www.gazzettaufficiale.it/eli/id/2026/12/04/26E06683/S4" target="_blank" rel="noopener noreferrer" class="btn">Apri Bando ↗</a></td>
-        </tr>
-        
-        <tr class="riga-bando" data-categoria="ricerca">
-            <td>
-                <span class="badge badge-ricerca">🔬 Ricerca / Atenei</span><br>
-                <strong>Università Cattolica del Sacro Cuore</strong><br>
-                <span class="regione">Lombardia</span>
-            </td>
-            <td>
-                <div class="titolo">UNIVERSITA' CATTOLICA DEL SACRO CUORE DI MILANO - CONCORSO</div>
-                <div class="requisito">🧬 Bando di ricerca in Ateneo lombardo per profilo junior biomedico.</div>
-            </td>
-            <td class="scadenza">2027-01-03</td>
-            <td><a href="http://www.gazzettaufficiale.it/eli/id/2026/12/04/26E06681/S4" target="_blank" rel="noopener noreferrer" class="btn">Apri Bando ↗</a></td>
-        </tr>
-        
-        <tr class="riga-bando" data-categoria="ricerca">
-            <td>
-                <span class="badge badge-ricerca">🔬 Ricerca / Atenei</span><br>
-                <strong>Università di Napoli Federico II</strong><br>
-                <span class="regione">Campania</span>
-            </td>
-            <td>
-                <div class="titolo">UNIVERSITA' DI NAPOLI FEDERICO II - CONCORSO</div>
-                <div class="requisito">🧬 Opportunità di ricerca junior in Campania aperta a biologi LM-6.</div>
-            </td>
-            <td class="scadenza">2026-12-24</td>
-            <td><a href="http://www.gazzettaufficiale.it/eli/id/2026/12/04/26E06807/S4" target="_blank" rel="noopener noreferrer" class="btn">Apri Bando ↗</a></td>
-        </tr>
-        
-        <tr class="riga-bando" data-categoria="ricerca">
-            <td>
-                <span class="badge badge-ricerca">🔬 Ricerca / Atenei</span><br>
-                <strong>Azienda Ospedaliera S. Camillo - Forlanini</strong><br>
-                <span class="regione">Lazio</span>
-            </td>
-            <td>
-                <div class="titolo">AZIENDA OSPEDALIERA «S. CAMILLO - FORLANINI» DI ROMA - CONCORSO</div>
-                <div class="requisito">🧬 Concorso in ambito sanitario/ospedaliero a Roma per laureati biologo.</div>
-            </td>
-            <td class="scadenza">2027-01-03</td>
-            <td><a href="http://www.gazzettaufficiale.it/eli/id/2026/12/04/26E06774/S4" target="_blank" rel="noopener noreferrer" class="btn">Apri Bando ↗</a></td>
-        </tr>
-        
-        <tr class="riga-bando" data-categoria="ricerca">
-            <td>
-                <span class="badge badge-ricerca">🔬 Ricerca / Atenei</span><br>
-                <strong>Azienda Ospedaliera San Giuseppe Moscati</strong><br>
-                <span class="regione">Campania</span>
-            </td>
-            <td>
-                <div class="titolo">AZIENDA OSPEDALIERA «SAN GIUSEPPE MOSCATI» DI AVELLINO - CONCORSO</div>
-                <div class="requisito">🧬 Selezione in area biologica presso struttura ospedaliera campana.</div>
-            </td>
-            <td class="scadenza">2027-01-03</td>
-            <td><a href="http://www.gazzettaufficiale.it/eli/id/2026/12/04/26E06773/S4" target="_blank" rel="noopener noreferrer" class="btn">Apri Bando ↗</a></td>
+            <td><a href="http://www.gazzettaufficiale.it/eli/id/2026/12/04/26E06686/S4" target="_blank" rel="noopener noreferrer" class="btn">Apri Bando ↗</a></td>
         </tr>
         
             </tbody>
         </table>
 
-        <h2>💊 Principali Pharma & Biotech — Siti Ufficiali (Sito Principale)</h2>
+        <h2>🎓 Portali Dottorati, Pre-Doc, Borse di Studio & Principali Atenei</h2>
         <div class="grid-cards">
-            <a href="https://www.chiesi.com/it/lavora-con-noi.html" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://pica.cineca.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
+                <div class="card-title">PICA Cineca (Concorsi & Dottorati Atenei) ↗</div>
+                <div class="card-sub">Bandi PhD, Pre-Doc, Borse di studio e Assegni</div>
+            </a>
+            <a href="https://www.dottorato.unito.it/do/home.pl/View?doc=Bando_Secondo_XLII_Ciclo.html" target="_blank" rel="noopener noreferrer" class="card-link highlight">
+                <div class="card-title">Dottorato UniTO — Bando XLII Ciclo ↗</div>
+                <div class="card-sub">Torino &bull; Pagina ufficiale bandi di dottorato</div>
+            </a>
+            <a href="https://bandi.mur.gov.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
+                <div class="card-title">Portale Nazionale MUR Bandi ↗</div>
+                <div class="card-sub">Tutti i Dottorati, Borse di studio e Assegni in Italia</div>
+            </a>
+            <a href="https://www.iit.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
+                <div class="card-title">IIT — Istituto Italiano di Tecnologia ↗</div>
+                <div class="card-sub">Genova / Milano / Torino / Roma / Napoli &bull; PhD & Pre-Doc</div>
+            </a>
+            <a href="https://humantechnopole.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
+                <div class="card-title">Human Technopole ↗</div>
+                <div class="card-sub">Milano &bull; Genomica, Biologia Computazionale & Pre-Doc</div>
+            </a>
+            <a href="https://www.ifom.eu/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
+                <div class="card-title">IFOM — Istituto Fondaz. Oncologia Molecolare ↗</div>
+                <div class="card-sub">Milano &bull; PhD, Pre-Doctoral Fellowships & Borse Oncologia</div>
+            </a>
+            <a href="https://www.ieo.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
+                <div class="card-title">IEO — Istituto Europeo di Oncologia ↗</div>
+                <div class="card-sub">Milano &bull; Borse di studio & Ricerca Oncologica</div>
+            </a>
+            <a href="https://www.cnr.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">CNR — Consiglio Nazionale delle Ricerche ↗</div>
+                <div class="card-sub">Borse di studio post-laurea & Assegni di ricerca</div>
+            </a>
+            <a href="https://www.unipr.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Università di Parma (UniPR) ↗</div>
+                <div class="card-sub">Sito Ufficiale &bull; Dottorati & Borse di studio</div>
+            </a>
+            <a href="https://www.unimore.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Univ. Modena e Reggio Emilia (UNIMORE) ↗</div>
+                <div class="card-sub">Sito Ufficiale &bull; Dottorati & Borse di studio</div>
+            </a>
+            <a href="https://www.unibo.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Università di Bologna (UniBO) ↗</div>
+                <div class="card-sub">Sito Ufficiale &bull; Dottorati & Borse di studio</div>
+            </a>
+            <a href="https://www.unimi.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Università Statale di Milano (UniMI) ↗</div>
+                <div class="card-sub">Sito Ufficiale &bull; Dottorati & Borse di studio</div>
+            </a>
+            <a href="https://www.unipd.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Università di Padova (UniPD) ↗</div>
+                <div class="card-sub">Sito Ufficiale &bull; Dottorati & Borse di studio</div>
+            </a>
+            <a href="https://www.uniroma1.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Sapienza Università di Roma ↗</div>
+                <div class="card-sub">Lazio &bull; Sito Ufficiale</div>
+            </a>
+            <a href="https://www.unina.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Univ. Federico II di Napoli ↗</div>
+                <div class="card-sub">Campania &bull; Sito Ufficiale</div>
+            </a>
+            <a href="https://www.unich.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Univ. Chieti-Pescara (Ud'A) ↗</div>
+                <div class="card-sub">Abruzzo &bull; Sito Ufficiale</div>
+            </a>
+        </div>
+
+        <h2>💊 Principali Pharma & Biotech — Siti Ufficiali</h2>
+        <div class="grid-cards">
+            <a href="https://www.chiesi.com/it/lavora-con-noi.html" target="_blank" rel="noopener noreferrer" class="card-link highlight">
                 <div class="card-title">Chiesi Farmaceutici ↗</div>
                 <div class="card-sub">Parma &bull; R&D, Biotech, Quality, Clinical</div>
             </a>
@@ -188,50 +201,6 @@
             <a href="https://www.angelinipharma.com/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Angelini Pharma ↗</div>
                 <div class="card-sub">Roma / Ancona &bull; Sito Ufficiale</div>
-            </a>
-        </div>
-
-        <h2>🎓 Principali Atenei & Portale Bandi — Siti Ufficiali</h2>
-        <div class="grid-cards">
-            <a href="https://www.unipr.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Università di Parma (UniPR) ↗</div>
-                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
-            </a>
-            <a href="https://www.unimore.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Univ. Modena e Reggio Emilia (UNIMORE) ↗</div>
-                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
-            </a>
-            <a href="https://www.unibo.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Università di Bologna (UniBO) ↗</div>
-                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
-            </a>
-            <a href="https://www.unito.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Università di Torino (UniTO) ↗</div>
-                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
-            </a>
-            <a href="https://www.unimi.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Università Statale di Milano (UniMI) ↗</div>
-                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
-            </a>
-            <a href="https://www.unipd.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Università di Padova (UniPD) ↗</div>
-                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
-            </a>
-            <a href="https://www.uniroma1.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Sapienza Università di Roma ↗</div>
-                <div class="card-sub">Lazio &bull; Sito Ufficiale</div>
-            </a>
-            <a href="https://www.unina.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Univ. Federico II di Napoli ↗</div>
-                <div class="card-sub">Campania &bull; Sito Ufficiale</div>
-            </a>
-            <a href="https://www.unich.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Univ. Chieti-Pescara (Ud'A) ↗</div>
-                <div class="card-sub">Abruzzo &bull; Sito Ufficiale</div>
-            </a>
-            <a href="https://bandi.mur.gov.it/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Portale Nazionale MUR Bandi ↗</div>
-                <div class="card-sub">Tutti i Dottorati, Assegni e Borse in Italia</div>
             </a>
         </div>
     </div>
