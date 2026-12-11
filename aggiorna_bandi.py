@@ -1,5 +1,6 @@
 import os
 import re
+import ssl
 import html as html_lib
 import json
 import time
@@ -29,20 +30,31 @@ PROFILO_CV = (
     "preparazioni galeniche, analisi dati (ImageJ, MATLAB, GraphPad Prism 9), Inglese fluente."
 )
 
-# Fonti pubbliche: Dottorati (R1), Pre-Doc, Borse di studio, Assegni e Posizioni Junior Pharma
-FEED_PUBBLICI = [
-    ("EURAXESS - Dottorati & Pre-Doc (R1) Italia", "https://euraxess.ec.europa.eu/jobs/search/rss?f%5B0%5D=job_country%3A310&f%5B1%5D=research_profile%3AFirst%20Stage%20Researcher%20%28R1%29"),
+# Feed RSS e Sitemap
+FEED_RSS = [
     ("Gazzetta Ufficiale - Concorsi, Borse & Dottorati", "https://www.gazzettaufficiale.it/rss/S4"),
     ("CNR - Bandi e Borse di Ricerca", "https://www.urp.cnr.it/rss/bandi.xml"),
+    ("EURAXESS - Dottorati & Pre-Doc (R1) Italia", "https://euraxess.ec.europa.eu/jobs/search/rss?f%5B0%5D=job_country%3A310&f%5B1%5D=research_profile%3AFirst%20Stage%20Researcher%20%28R1%29"),
     ("Chiesi Farmaceutici - Careers", "https://jobs.chiesi.com/services/rss/job/"),
     ("Chiesi Farmaceutici - Sitemap", "https://jobs.chiesi.com/sitemap.xml"),
-    ("Bandi Dottorato & Pre-Doc Biologia", "https://www.careerjet.it/rss?s=dottorato+OR+predoctoral+OR+fellowship+biologia&l=Italia"),
-    ("Borse di Studio & Assegni Ricerca Biomedica", "https://www.careerjet.it/rss?s=borsa+di+studio+OR+assegno+ricerca+biologia&l=Italia"),
-    ("Pharma & Biotech Junior (R&D / QC / NGS)", "https://www.careerjet.it/rss?s=biologo+farmaceutica+junior+OR+graduate&l=Italia"),
+]
+
+# Portali Web Diretti (MUR + Pagine Dottorato dei principali Atenei target)
+PORTALI_WEB_DOTTORATI = [
+    ("Portale Nazionale MUR - Bandi & Dottorati", "https://bandi.mur.gov.it/", "Nazionale / Varie"),
+    ("Università di Torino (UniTO) - Dottorati", "https://www.dottorato.unito.it/do/home.pl", "Piemonte"),
+    ("Università di Parma (UniPR) - Dottorati", "https://www.unipr.it/dottorati-di-ricerca", "Emilia-Romagna"),
+    ("UNIMORE (Modena e Reggio Emilia) - Dottorati", "https://www.unimore.it/it/didattica/dottorati-di-ricerca", "Emilia-Romagna"),
+    ("Università di Bologna (UniBO) - Dottorati", "https://www.unibo.it/it/didattica/dottorati", "Emilia-Romagna"),
+    ("Università Statale di Milano (UniMI) - Dottorati", "https://www.unimi.it/it/corsi/corsi-post-laurea-e-formazione-continua/dottorati-di-ricerca-phd", "Lombardia"),
+    ("Università di Padova (UniPD) - Dottorati", "https://www.unipd.it/dottorato", "Veneto"),
+    ("Sapienza Università di Roma - Dottorati", "https://www.uniroma1.it/it/pagina/dottorati-di-ricerca", "Lazio"),
+    ("Univ. Federico II di Napoli - Dottorati", "https://www.unina.it/didattica/post-laurea/dottorati-di-ricerca", "Campania"),
+    ("Univ. Chieti-Pescara (Ud'A) - Dottorati", "https://www.unich.it/didattica/post-lauream/dottorati-di-ricerca", "Abruzzo"),
 ]
 
 # ==========================================
-# 2. REGOLE RIGIDE DI PRE-FILTRAGGIO (BLOCCO PROFESSORI E SENIOR)
+# 2. REGOLE DI FILTRAGGIO (DOTTORATI GENERICI + JUNIOR BIOMEDICO)
 # ==========================================
 TERMINI_SENIOR_DA_BLOCCARE = [
     "professore", "professori", "ordinario", "ordinari", "associato", "associati",
@@ -54,9 +66,12 @@ TERMINI_SENIOR_DA_BLOCCARE = [
     "contabil", "autista", "operaio", "manutent", "vigile", "polizia"
 ]
 
-TERMINI_JUNIOR_PHD_RICHIESTO = [
-    "dottorat", "ciclo", "phd", "doctoral", "first stage researcher",
-    "pre-doc", "predoc", "pre-doctoral", "predoctoral", "pre-fellow", "prefellow",
+TERMINI_DOTTORATO = [
+    "dottorat", "ciclo", "phd", "doctoral", "pre-doc", "predoc",
+    "pre-doctoral", "predoctoral", "pre-fellow", "prefellow", "first stage researcher"
+]
+
+TERMINI_BORSE_JUNIOR = [
     "borsa", "borse", "borsa di studio", "borsista", "borsisti",
     "assegno", "assegni", "junior", "entry level", "entry-level",
     "graduate", "stage", "tirocinio", "fellowship",
@@ -67,22 +82,40 @@ TERMINI_AMBITO_SCIENTIFICO = [
     "biolog", "oncolog", "molecol", "genomic", "cellul", "biomedic",
     "biotecnolog", "patolog", "ngs", "sequenziamento", "laborator",
     "pharma", "farmaceut", "biotech", "chiesi", "quality", "r&d",
-    "clinical", "istolog", "citolog", "microscop", "staminal", "nanomedic"
+    "clinical", "istolog", "citolog", "microscop", "staminal", "nanomedic", "scienze della vita"
 ]
 
-def e_ruolo_valido_junior(testo_completo):
+def classifica_e_valida(testo_completo, da_portale_dottorati=False):
     t = testo_completo.lower()
+    # 1. Blocca sempre professori, dirigenti e ruoli senior
     if any(b in t for b in TERMINI_SENIOR_DA_BLOCCARE):
-        return False
-    if not any(j in t for j in TERMINI_JUNIOR_PHD_RICHIESTO):
-        return False
-    if not any(a in t for a in TERMINI_AMBITO_SCIENTIFICO):
-        return False
-    return True
+        return None
+
+    is_phd = any(d in t for d in TERMINI_DOTTORATO)
+    is_junior_other = any(j in t for j in TERMINI_BORSE_JUNIOR)
+    is_bio = any(a in t for a in TERMINI_AMBITO_SCIENTIFICO)
+
+    # 2. I bandi di Dottorato (PhD/Ciclo) sono validi ANCHE se il titolo generale non cita "biologia"
+    if is_phd or (da_portale_dottorati and ("bando" in t or "ammissione" in t or "selezione" in t)):
+        return "Dottorato / Pre-Doc"
+
+    # 3. Borse, assegni e posizioni Pharma richiedono pertinenza scientifica/biomedica
+    if is_junior_other and is_bio:
+        if any(k in t for k in ["chiesi", "pharma", "farmaceut", "biotech", "quality", "r&d", "scientist", "clinical"]):
+            return "Pharma / Biotech"
+        return "Borse & Assegni Ricerca"
+
+    return None
 
 # ==========================================
-# 3. NORMALIZZAZIONE URL E RACCOLTA FONTI (INCLUSO PICA)
+# 3. RACCOLTA DATI (CON SSL BYPASS PER SITI UNIVERSITARI)
 # ==========================================
+def crea_contesto_ssl():
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
 def normalizza_url(raw_url, base_url=""):
     if not raw_url:
         return None
@@ -93,8 +126,8 @@ def normalizza_url(raw_url, base_url=""):
         u = "https:" + u
     elif u.startswith("/") and base_url:
         u = urllib.parse.urljoin(base_url, u)
-    elif u.startswith("www."):
-        u = "https://" + u
+    elif not u.startswith(("http://", "https://")) and base_url:
+        u = urllib.parse.urljoin(base_url, u)
 
     if not u.startswith(("http://", "https://")):
         return None
@@ -104,41 +137,67 @@ def normalizza_url(raw_url, base_url=""):
         return None
     return u
 
-def scarica_pica_pubblico(voci, link_visti, headers):
-    try:
-        req = urllib.request.Request("https://pica.cineca.it/", headers=headers)
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            pagina = resp.read().decode("utf-8", errors="ignore")
-        matches = re.findall(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', pagina, flags=re.IGNORECASE | re.DOTALL)
-        for href, testo_raw in matches:
-            titolo = " ".join(re.sub(r"<[^>]+>", " ", html_lib.unescape(testo_raw)).split()).strip()
-            link = normalizza_url(href, base_url="https://pica.cineca.it/")
-            if not link or link in link_visti or len(titolo) < 15:
-                continue
-            if "pica.cineca.it" in link and e_ruolo_valido_junior(titolo):
+def scarica_portali_dottorati(voci, link_visti, headers, ssl_ctx):
+    parole_bando_link = ["bando", "ciclo", "dottorat", "phd", "ammissione", "selezione", "borsa", "assegno", "bandi.php", "jobs.php"]
+    parole_scarta_link = ["graduatori", "commission", "verbal", "regolament", "modulistic", "archivio", "faq", "contatti", "login", "accedi", "cookie", "privacy"]
+
+    for nome_portale, url_portale, regione_default in PORTALI_WEB_DOTTORATI:
+        try:
+            req = urllib.request.Request(url_portale, headers=headers)
+            with urllib.request.urlopen(req, timeout=15, context=ssl_ctx) as resp:
+                html_page = resp.read().decode("utf-8", errors="replace")
+
+            matches = re.findall(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', html_page, flags=re.IGNORECASE | re.DOTALL)
+            trovati_portale = 0
+            for href, testo_raw in matches:
+                titolo = " ".join(re.sub(r"<[^>]+>", " ", html_lib.unescape(testo_raw)).split()).strip()
+                link = normalizza_url(href, base_url=url_portale)
+                if not link or link in link_visti or link == url_portale or len(titolo) < 12:
+                    continue
+
+                t_low = (titolo + " " + link).lower()
+                if any(s in t_low for s in parole_scarta_link):
+                    continue
+                if not any(p in t_low for p in parole_bando_link):
+                    continue
+
+                categoria = classifica_e_valida(f"{nome_portale} {titolo}", da_portale_dottorati=True)
+                if not categoria:
+                    continue
+
                 link_visti.add(link)
                 voci.append({
                     "id": len(voci),
-                    "fonte": "PICA Cineca - Bandi Atenei",
-                    "titolo": titolo,
-                    "descrizione": "Bando universitario (Dottorato, Borse di studio o Assegni) su piattaforma PICA Cineca",
-                    "data_pubblicazione": "",
+                    "fonte": nome_portale,
+                    "regione_suggerita": regione_default,
+                    "categoria_suggerita": categoria,
+                    "titolo": titolo[:220],
+                    "descrizione": f"Avviso pubblicato su {nome_portale}",
                     "link": link
                 })
-    except Exception as e:
-        print(f"Nota su PICA Cineca: {e}")
+                trovati_portale += 1
+                if trovati_portale >= 10:
+                    break
+        except Exception as e:
+            print(f"Nota su portale {nome_portale}: {e}")
 
 def scarica_fonti():
     voci = []
     link_visti = set()
-    headers = {"User-Agent": "Mozilla/5.0"}
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "it-IT,it;q=0.9,en;q=0.8"
+    }
+    ssl_ctx = crea_contesto_ssl()
 
-    scarica_pica_pubblico(voci, link_visti, headers)
+    # 1. Scansiona prima MUR e pagine ufficiali Dottorati degli Atenei
+    scarica_portali_dottorati(voci, link_visti, headers, ssl_ctx)
 
-    for fonte, url in FEED_PUBBLICI:
+    # 2. Scansiona i feed RSS (Gazzetta Ufficiale, CNR, EURAXESS, Chiesi)
+    for fonte, url in FEED_RSS:
         try:
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=15, context=ssl_ctx) as resp:
                 xml_data = resp.read()
             root = ET.fromstring(xml_data)
 
@@ -149,22 +208,23 @@ def scarica_fonti():
                     link_raw = (item.findtext("link") or "").strip()
                     desc_raw = item.findtext("description") or ""
                     desc_clean = " ".join(re.sub(r"<[^>]+>", " ", html_lib.unescape(desc_raw)).split())[:450]
-                    pub_date = (item.findtext("pubDate") or "").strip()
 
                     link_finale = normalizza_url(link_raw, base_url=url)
                     if not link_finale or link_finale in link_visti:
                         continue
 
-                    if not e_ruolo_valido_junior(f"{fonte} {titolo} {desc_clean}"):
+                    categoria = classifica_e_valida(f"{fonte} {titolo} {desc_clean}", da_portale_dottorati=False)
+                    if not categoria:
                         continue
 
                     link_visti.add(link_finale)
                     voci.append({
                         "id": len(voci),
                         "fonte": fonte,
+                        "regione_suggerita": "Nazionale / Vedi bando",
+                        "categoria_suggerita": categoria,
                         "titolo": titolo,
                         "descrizione": desc_clean,
-                        "data_pubblicazione": pub_date,
                         "link": link_finale
                     })
                 continue
@@ -180,13 +240,14 @@ def scarica_fonti():
                     voci.append({
                         "id": len(voci),
                         "fonte": fonte,
+                        "regione_suggerita": "Emilia-Romagna",
+                        "categoria_suggerita": "Pharma / Biotech",
                         "titolo": slug,
                         "descrizione": f"Posizione aperta pubblicata sul portale carriere {fonte}",
-                        "data_pubblicazione": "",
                         "link": loc
                     })
         except Exception as e:
-            print(f"Nota su {fonte}: {e}")
+            print(f"Nota su feed {fonte}: {e}")
 
     return voci
 
@@ -194,7 +255,7 @@ def scarica_fonti():
 # 4. FILTRAGGIO CON GEMINI + PARACADUTE LOCALE
 # ==========================================
 class OpportunitaTrovata(BaseModel):
-    id: int              # ID esatto dell'elemento in ingresso (garantisce link integro)
+    id: int
     categoria: str       # "Dottorato / Pre-Doc", "Borse & Assegni Ricerca" oppure "Pharma / Biotech"
     ente: str
     regione: str
@@ -208,22 +269,20 @@ class ListaOpportunita(BaseModel):
 def filtro_locale_riserva(voci_grezze):
     risultati = []
     for v in voci_grezze:
-        testo = (v["fonte"] + " " + v["titolo"] + " " + v["descrizione"]).lower()
-        if any(b in testo for b in TERMINI_SENIOR_DA_BLOCCARE):
+        if any(b in (v["titolo"] + " " + v["descrizione"]).lower() for b in TERMINI_SENIOR_DA_BLOCCARE):
             continue
-        if any(k in testo for k in ["dottorat", "ciclo", "phd", "doctoral", "pre-doc", "predoc", "pre-doctoral", "predoctoral", "pre-fellow", "first stage researcher"]):
-            cat = "Dottorato / Pre-Doc"
-        elif any(k in testo for k in ["chiesi", "pharma", "farmaceut", "biotech", "quality", "r&d", "scientist", "clinical"]):
-            cat = "Pharma / Biotech"
-        else:
-            cat = "Borse & Assegni Ricerca"
-
+        cat = v.get("categoria_suggerita", "Dottorato / Pre-Doc")
+        motivo = (
+            "Bando Dottorato / Pre-Doc — Verificare corsi area biomedica/LM-6"
+            if cat == "Dottorato / Pre-Doc"
+            else "Profilo Junior — LM-6 Biologia Molecolare / Oncologia"
+        )
         risultati.append({
             "categoria": cat,
             "ente": v["fonte"].split(" - ")[0],
-            "regione": "Italia (Vedi bando)",
+            "regione": v.get("regione_suggerita", "Italia (Vedi bando)"),
             "titolo": v["titolo"],
-            "motivo_breve": "Profilo Junior / Pre-Doc / PhD — LM-6 Biologia Molecolare",
+            "motivo_breve": motivo,
             "scadenza": "Aperta / Vedi link",
             "link": v["link"]
         })
@@ -241,6 +300,7 @@ def filtra_con_ai(client, voci_grezze):
         {
             "id": v["id"],
             "fonte": v["fonte"],
+            "regione_suggerita": v["regione_suggerita"],
             "titolo": v["titolo"],
             "descrizione": v["descrizione"]
         }
@@ -248,7 +308,7 @@ def filtra_con_ai(client, voci_grezze):
     ]
 
     prompt = f"""
-    Oggi è il {oggi}. Analizza questo elenco pre-filtrato di bandi e offerte di lavoro, e seleziona SOLO quelli adatti a una neolaureata magistrale / iscritta a Master di I livello (profilo JUNIOR / PRE-DOC).
+    Oggi è il {oggi}. Analizza questo elenco di bandi universitari, borse e posizioni junior e seleziona quelli utili alla candidata.
 
     PROFILO CANDIDATA:
     {PROFILO_CV}
@@ -256,20 +316,16 @@ def filtra_con_ai(client, voci_grezze):
     REGIONI AMMESSE:
     {regioni_str} (includi anche bandi nazionali o senza città specificata se in Italia; escludi sedi esclusivamente in altre regioni non elencate).
 
-    REGOLE DI SELEZIONE TASSATIVE:
-    1. ACCETTA SOLO:
-       - Bandi di Dottorato di Ricerca (PhD / XLII Ciclo / First Stage Researcher R1) e programmi Pre-Doctoral Fellowship (pre-doc / pre-fellow) in ambito biomedico, oncologico, biologia molecolare/cellulare, genomica, biotecnologie o nanomedicina.
-       - Borse di studio di ricerca (post-laurea), assegni di ricerca, fellowship o contratti da ricercatore sanitario junior aperti a laureati magistrali LM-6.
-       - Posizioni Pharma/Biotech entry-level o junior (R&D Scientist Junior, Molecular Diagnostics, QC/QA Analyst, Clinical Research/CTA/CRA junior, Medical Affairs junior, Field Application Specialist, Graduate Program).
-    2. SCARTA SEMPRE: Qualsiasi concorso per Professore Ordinario, Professore Associato, Ricercatore Tenure-Track (RTT/RTD-B), Dirigente Biologo con obbligo di Specializzazione quadriennale, Senior Manager, Director o ruoli non pertinenti.
-    3. Restituisci il campo 'id' esatto dell'elemento scelto.
-    4. CATEGORIA: Imposta 'categoria' esattamente su uno di questi tre valori:
-       - "Dottorato / Pre-Doc"
-       - "Borse & Assegni Ricerca"
-       - "Pharma / Biotech"
-    5. Deduci 'ente' (nome dell'Università, IRCCS, CNR, Gazzetta Ufficiale o Azienda Pharma) e 'regione' (es. "Emilia-Romagna", "Piemonte", "Lazio", "Campania", "Abruzzo", "Lombardia", o "Nazionale / Varie").
-    6. Estrai 'scadenza' in formato YYYY-MM-DD se presente, altrimenti scrivi "Aperta / Vedi link".
-    7. In 'motivo_breve' scrivi max 12 parole sul perché è adatto al suo CV (es. "Borsa di studio / Pre-Doc Oncologia Molecolare - LM-6").
+    REGOLE DI SELEZIONE:
+    1. BANDI DI DOTTORATO (PRIORITÀ MASSIMA): Includi SEMPRE tutti i bandi di Dottorato di Ricerca (PhD / XLII Ciclo / Bando di ammissione al dottorato) degli Atenei nelle regioni ammesse o su MUR/Gazzetta Ufficiale, ANCHE SE il titolo generale del bando non nomina esplicitamente "biologia" (perché i bandi generali di Ateneo includono i corsi biomedici e oncologici).
+    2. PRE-DOC, BORSE E ASSEGNI: Includi Pre-Doctoral Fellowships, borse di studio di ricerca post-laurea e assegni di ricerca in ambito biologico, molecolare, oncologico o biomedico aperti a laureati LM-6.
+    3. PHARMA / BIOTECH: Includi posizioni junior/entry-level (R&D, QC/QA, Clinical Research, Molecular Diagnostics, Graduate).
+    4. ESCLUSIONI RIGIDE: Scarta qualsiasi concorso per Professore Ordinario, Professore Associato, RTT/RTD-B, Dirigente Biologo con obbligo di Specializzazione quadriennale, Senior Manager o link che siano solo regolamenti/graduatorie passate.
+    5. Restituisci il campo 'id' esatto dell'elemento scelto.
+    6. CATEGORIA: Imposta 'categoria' su "Dottorato / Pre-Doc", "Borse & Assegni Ricerca" oppure "Pharma / Biotech".
+    7. Deduci 'ente' e 'regione' (usa 'regione_suggerita' se già indicata).
+    8. Estrai 'scadenza' in formato YYYY-MM-DD se presente, altrimenti scrivi "Aperta / Vedi link".
+    9. In 'motivo_breve' scrivi max 12 parole (es. "Bando Dottorato di Ateneo — verificare curriculum biomedico/LM-6").
 
     ELENCO OPPORTUNITÀ DA ANALIZZARE:
     {json.dumps(voci_per_prompt, ensure_ascii=False)}
@@ -319,7 +375,7 @@ def genera_html(lista_filtrata):
             continue
         contatore_valide += 1
 
-        cat = item.get("categoria", "Borse & Assegni Ricerca")
+        cat = item.get("categoria", "Dottorato / Pre-Doc")
         if "dottorato" in cat.lower() or "phd" in cat.lower() or "pre-doc" in cat.lower():
             badge_class = "badge-phd"
             icona_cat = "🎓"
@@ -352,8 +408,8 @@ def genera_html(lista_filtrata):
     if not righe_html:
         righe_html = (
             '<tr><td colspan="4" style="text-align:center; padding: 30px; color: #64748b;">'
-            'Nessun nuovo bando junior, borsa di studio o pre-doc pubblicato nei flussi RSS odierni. '
-            'Usa i portali diretti qui sotto (PICA Cineca, Dottorati UniTO, Istituti di Ricerca e Aziende Pharma) per consultare i bandi aperti!'
+            'Nessun avviso estratto automaticamente in questo ciclo. '
+            'Consulta direttamente i portali MUR, PICA Cineca, Dottorati UniTO e gli Atenei qui sotto!'
             '</td></tr>'
         )
 
@@ -399,8 +455,8 @@ def genera_html(lista_filtrata):
         <h1>🧬 Monitor Dottorati (PhD), Pre-Doc, Borse & Pharma Junior — Francesca Bizzocchi</h1>
         <div class="meta">
             <strong>Profilo:</strong> Biologa Abilitata (LM-6) &bull; Master in Patologia Molecolare Predittiva in Oncologia (UniTO) &bull; NGS, PCR/FISH, Colture hPSC 2D/3D, Microscopia Confocale<br>
-            <strong>Filtro attivo:</strong> Dottorati (PhD), Pre-Doctoral Fellowships, Borse di Studio, Assegni di Ricerca e posizioni Junior Pharma/Biotech &bull; Nord, Centro, Lazio, Campania e Abruzzo<br>
-            <strong>Ultimo aggiornamento automatico:</strong> {ora_aggiornamento} ({contatore_valide} opportunità junior/PhD/borse trovate)
+            <strong>Fonti monitorate:</strong> Portale MUR, Pagine Dottorato Atenei, Gazzetta Ufficiale, CNR, EURAXESS R1, Chiesi &bull; Nord, Centro, Lazio, Campania e Abruzzo<br>
+            <strong>Ultimo aggiornamento automatico:</strong> {ora_aggiornamento} ({contatore_valide} bandi/opportunità rilevati)
         </div>
 
         <div class="filter-bar">
@@ -415,7 +471,7 @@ def genera_html(lista_filtrata):
             <thead>
                 <tr>
                     <th>Categoria / Ente</th>
-                    <th>Posizione e Pertinenza CV</th>
+                    <th>Bando / Posizione</th>
                     <th>Scadenza</th>
                     <th>Link</th>
                 </tr>
@@ -427,17 +483,17 @@ def genera_html(lista_filtrata):
 
         <h2>🎓 Portali Dottorati, Pre-Doc, Borse di Studio & Principali Atenei</h2>
         <div class="grid-cards">
+            <a href="https://bandi.mur.gov.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
+                <div class="card-title">Portale Nazionale MUR Bandi ↗</div>
+                <div class="card-sub">Banca dati ufficiale Dottorati, Borse di studio e Assegni</div>
+            </a>
             <a href="https://pica.cineca.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
                 <div class="card-title">PICA Cineca (Concorsi & Dottorati Atenei) ↗</div>
-                <div class="card-sub">Bandi PhD, Pre-Doc, Borse di studio e Assegni</div>
+                <div class="card-sub">Piattaforma candidature PhD, Pre-Doc e Borse</div>
             </a>
             <a href="https://www.dottorato.unito.it/do/home.pl/View?doc=Bando_Secondo_XLII_Ciclo.html" target="_blank" rel="noopener noreferrer" class="card-link highlight">
                 <div class="card-title">Dottorato UniTO — Bando XLII Ciclo ↗</div>
                 <div class="card-sub">Torino &bull; Pagina ufficiale bandi di dottorato</div>
-            </a>
-            <a href="https://bandi.mur.gov.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
-                <div class="card-title">Portale Nazionale MUR Bandi ↗</div>
-                <div class="card-sub">Tutti i Dottorati, Borse di studio e Assegni in Italia</div>
             </a>
             <a href="https://www.iit.it/" target="_blank" rel="noopener noreferrer" class="card-link highlight">
                 <div class="card-title">IIT — Istituto Italiano di Tecnologia ↗</div>
@@ -577,4 +633,4 @@ if __name__ == "__main__":
     voci = scarica_fonti()
     opportunita_approvate = filtra_con_ai(client, voci)
     genera_html(opportunita_approvate)
-    print(f"Completato! Analizzate {len(voci)} voci junior/PhD/borse, selezionate {len(opportunita_approvate)} opportunità.")
+    print(f"Completato! Analizzate {len(voci)} voci, selezionate {len(opportunita_approvate)} opportunità.")
