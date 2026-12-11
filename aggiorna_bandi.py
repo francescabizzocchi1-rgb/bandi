@@ -258,7 +258,7 @@ def genera_html(lista_filtrata):
 
         <div class="quick-links">
             <span class="quick-label">Ricerca Diretta 1-Clic:</span>
-            <a href="https://jobs.chiesi.com/search/?createNewAlert=false&q=&locationsearch=Parma" target="_blank" class="qbtn">💊 Chiesi Farmaceutici (Parma) ↗</a>
+         <a href="https://www.chiesi.com/it/lavora-con-noi.html" target="_blank" class="qbtn">💊 Chiesi Farmaceutici — Lavora con noi ↗</a>
             <a href="https://www.linkedin.com/jobs/search/?keywords=Biologo%20OR%20Molecular%20Biology%20OR%20QC%20Analyst&location=Emilia-Romagna%2C%20Italia&f_E=1%2C2" target="_blank" class="qbtn">💼 LinkedIn Pharma Junior (Emilia-Romagna) ↗</a>
             <a href="https://www.linkedin.com/jobs/search/?keywords=Oncology%20OR%20NGS%20OR%20R%26D%20Scientist%20Junior&location=Italia&f_E=1%2C2" target="_blank" class="qbtn">🔬 LinkedIn Biotech/NGS Junior (Italia) ↗</a>
             <a href="https://www.inpa.gov.it/" target="_blank" class="qbtn">🏛️ Portale inPA Concorsi ↗</a>
