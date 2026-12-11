@@ -29,29 +29,21 @@ PROFILO_CV = (
     "preparazioni galeniche, analisi dati (ImageJ, MATLAB, GraphPad Prism 9), Inglese fluente."
 )
 
-# Fonti pubbliche: Dottorati (R1), Ricerca Universitaria, CNR, Pharma/Biotech
+# Fonti pubbliche: Gazzetta Ufficiale (Concorsi/Dottorati), CNR, EURAXESS, Pharma/Biotech
 FEED_PUBBLICI = [
+    ("Gazzetta Ufficiale - Concorsi & Dottorati", "https://www.gazzettaufficiale.it/rss/S4"),
+    ("CNR - Bandi e Borse di Ricerca", "https://www.urp.cnr.it/rss/bandi.xml"),
     ("EURAXESS - Dottorati (PhD) Italia", "https://euraxess.ec.europa.eu/jobs/search/rss?f%5B0%5D=job_country%3A310&f%5B1%5D=research_profile%3AFirst%20Stage%20Researcher%20%28R1%29"),
     ("EURAXESS - Ricerca & Assegni Italia", "https://euraxess.ec.europa.eu/jobs/search/rss?f%5B0%5D=job_country%3A310"),
-    ("CNR - Bandi e Borse di Ricerca", "https://www.urp.cnr.it/rss/bandi.xml"),
     ("Chiesi Farmaceutici - Careers", "https://jobs.chiesi.com/services/rss/job/"),
     ("Chiesi Farmaceutici - Sitemap", "https://jobs.chiesi.com/sitemap.xml"),
     ("Bandi Dottorato & Assegni Biologia", "https://www.careerjet.it/rss?s=dottorato+OR+assegno+ricerca+biologia&l=Italia"),
     ("Pharma & Biotech Junior (R&D / QC / NGS)", "https://www.careerjet.it/rss?s=biologo+farmaceutica+OR+molecular+biology+junior&l=Italia"),
-    ("Gazzetta Ufficiale - Concorsi (Estrazione link diretto)", "https://www.gazzettaufficiale.it/rss/S4"),
 ]
 
 # ==========================================
-# 2. NORMALIZZAZIONE ED ESTRAZIONE LINK DIRETTO AL BANDO
+# 2. NORMALIZZAZIONE URL
 # ==========================================
-DOMINI_DA_ESCLUDERE = (
-    "gazzettaufficiale.it", "normattiva.it", "governo.it", "w3.org",
-    "schema.org", "google.com", "googleapis.com", "gstatic.com",
-    "facebook.com", "twitter.com", "x.com", "linkedin.com",
-    "youtube.com", "instagram.com", "ipzs.it", "agid.gov.it",
-    "cloudflare.com", "jsdelivr.net", "bootstrapcdn.com"
-)
-
 def normalizza_url(raw_url, base_url=""):
     if not raw_url:
         return None
@@ -73,54 +65,6 @@ def normalizza_url(raw_url, base_url=""):
         return None
     return u
 
-def estrai_url_istituzionale(testo_html):
-    # Rimuove head, script, style, header e footer per evitare link tecnici o banner
-    pulito = re.sub(r"<(head|script|style|header|footer|nav)\b[^>]*>.*?</\1>", " ", testo_html, flags=re.IGNORECASE | re.DOTALL)
-    # Cerca sia URL con http/https sia indirizzi che iniziano con www.
-    candidati = re.findall(r'(?:https?://|www\.)[^\s"\'<>()]+', pulito)
-
-    validi = []
-    for c in candidati:
-        u = normalizza_url(c)
-        if not u:
-            continue
-        dominio = urllib.parse.urlparse(u).netloc.lower()
-        if any(escl in dominio for escl in DOMINI_DA_ESCLUDERE):
-            continue
-        if u.lower().endswith((".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2")):
-            continue
-        validi.append(u)
-
-    if not validi:
-        return None
-
-    # Dai priorità a link che puntano direttamente a bandi, dottorati o atenei/enti
-    parole_bando = ("band", "dottorat", "phd", "concors", "selezion", "ricerc", "assegni", "borse", ".uni", ".cnr.", "mur.gov", "inpa.gov", ".pdf")
-    for u in validi:
-        if any(p in u.lower() for p in parole_bando):
-            return u
-
-    return validi[0]
-
-def risolvi_link_diretto(link_originale, descrizione, headers):
-    link_norm = normalizza_url(link_originale)
-    if not link_norm:
-        return None
-
-    if "gazzettaufficiale.it" in link_norm:
-        link_da_desc = estrai_url_istituzionale(descrizione)
-        if link_da_desc:
-            return link_da_desc
-        try:
-            req = urllib.request.Request(link_norm, headers=headers)
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                pagina_gu = resp.read().decode("utf-8", errors="ignore")
-            return estrai_url_istituzionale(pagina_gu)
-        except Exception:
-            return None
-
-    return link_norm
-
 # ==========================================
 # 3. RACCOLTA DATI DA FEED RSS E SITEMAP CARRIERE
 # ==========================================
@@ -136,24 +80,18 @@ def scarica_fonti():
                 xml_data = resp.read()
             root = ET.fromstring(xml_data)
 
-            # Caso 1: Standard RSS (<item>)
+            # Caso 1: Standard RSS (<item>) — mantiene il link diretto ufficiale (inclusa Gazzetta Ufficiale)
             items = root.findall(".//item")
             if items:
-                limite = 25 if "gazzettaufficiale" in url else 45
-                for item in items[:limite]:
+                for item in items[:50]:
                     titolo = html_lib.unescape(item.findtext("title") or "").strip()
                     link_raw = (item.findtext("link") or "").strip()
                     desc_raw = item.findtext("description") or ""
                     desc_clean = " ".join(re.sub(r"<[^>]+>", " ", html_lib.unescape(desc_raw)).split())[:450]
                     pub_date = (item.findtext("pubDate") or "").strip()
 
-                    if "gazzettaufficiale" in link_raw:
-                        parole_chiave_gu = ["biolog", "ricerc", "dottorat", "oncolog", "molecol", "genomic", "sanitar", "universit", "laborator", "borsa", "assegno"]
-                        if not any(k in (titolo + " " + desc_clean).lower() for k in parole_chiave_gu):
-                            continue
-
-                    link_finale = risolvi_link_diretto(link_raw, desc_raw, headers)
-                    if not link_finale or "gazzettaufficiale.it" in link_finale or link_finale in link_visti:
+                    link_finale = normalizza_url(link_raw, base_url=url)
+                    if not link_finale or link_finale in link_visti:
                         continue
 
                     link_visti.add(link_finale)
@@ -170,7 +108,7 @@ def scarica_fonti():
             # Caso 2: Sitemap XML aziendale (es. Chiesi /url/loc)
             urls = root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")
             for u in urls[:80]:
-                loc = normalizza_url(u.text or "")
+                loc = normalizza_url(u.text or "", base_url=url)
                 if loc and "/job/" in loc and loc not in link_visti:
                     link_visti.add(loc)
                     slug = urllib.parse.unquote(loc.split("/job/")[-1]).replace("-", " ").replace("/", " ")
@@ -247,14 +185,13 @@ def filtra_con_ai(client, voci_grezze):
             "id": v["id"],
             "fonte": v["fonte"],
             "titolo": v["titolo"],
-            "descrizione": v["descrizione"],
-            "dominio_link": urllib.parse.urlparse(v["link"]).netloc
+            "descrizione": v["descrizione"]
         }
         for v in voci_grezze
     ]
 
     prompt = f"""
-    Oggi è il {oggi}. Analizza questo elenco di bandi e offerte di lavoro e seleziona SOLO quelli adatti al profilo junior della candidata.
+    Oggi è il {oggi}. Analizza questo elenco di bandi (inclusi quelli della Gazzetta Ufficiale) e offerte di lavoro, e seleziona SOLO quelli adatti al profilo junior della candidata.
 
     PROFILO CANDIDATA:
     {PROFILO_CV}
@@ -265,7 +202,7 @@ def filtra_con_ai(client, voci_grezze):
     REGOLE DI SELEZIONE:
     1. PRIORITÀ MASSIMA:
        - Bandi di Dottorato (PhD / First Stage Researcher R1) in ambito biomedico, oncologico, biologia molecolare/cellulare, genomica, biotecnologie o nanomedicina.
-       - Bandi di Atenei, IRCCS e CNR per borse di ricerca, assegni di ricerca o ricercatore sanitario junior aperti a LM-6.
+       - Bandi di Atenei, IRCCS, CNR e Gazzetta Ufficiale per borse di ricerca, assegni di ricerca o ricercatore sanitario junior aperti a LM-6.
        - Posizioni Pharma/Biotech entry-level o junior (R&D Scientist Junior, Molecular Diagnostics, QC/QA Analyst, Clinical Research/CTA/CRA junior, Medical Affairs junior, Field Application Specialist, Graduate Program).
     2. ESCLUSIONI RIGIDE: Escludi posizioni Senior/Manager/Director, escludi concorsi per Dirigente Biologo che richiedono obbligatoriamente 4 anni di Scuola di Specializzazione (a meno che non basti la LM-6), ed escludi ruoli per Medici, Infermieri, Ingegneri o amministrativi.
     3. Restituisci il campo 'id' esatto dell'elemento scelto.
@@ -273,7 +210,7 @@ def filtra_con_ai(client, voci_grezze):
        - "Dottorato (PhD)"
        - "Ricerca / Atenei"
        - "Pharma / Biotech"
-    5. Deduci 'ente' (nome dell'Università, IRCCS, CNR o Azienda Pharma) e 'regione' (es. "Emilia-Romagna", "Lazio", "Campania", "Abruzzo", "Piemonte", "Lombardia", o "Nazionale / Varie").
+    5. Deduci 'ente' (nome dell'Università, IRCCS, CNR, Gazzetta Ufficiale o Azienda Pharma) e 'regione' (es. "Emilia-Romagna", "Lazio", "Campania", "Abruzzo", "Piemonte", "Lombardia", o "Nazionale / Varie").
     6. Estrai 'scadenza' in formato YYYY-MM-DD se presente, altrimenti scrivi "Aperta / Vedi link".
     7. In 'motivo_breve' scrivi max 12 parole sul perché è adatto al suo CV (es. "Dottorato Oncologia Molecolare / NGS - LM-6").
 
@@ -350,15 +287,15 @@ def genera_html(lista_filtrata):
                 <div class="requisito">🧬 {item['motivo_breve']}</div>
             </td>
             <td class="scadenza">{item['scadenza']}</td>
-            <td><a href="{link}" target="_blank" rel="noopener noreferrer" class="btn">Vai al Bando ↗</a></td>
+            <td><a href="{link}" target="_blank" rel="noopener noreferrer" class="btn">Apri Bando ↗</a></td>
         </tr>
         """
 
     if not righe_html:
         righe_html = (
             '<tr><td colspan="4" style="text-align:center; padding: 30px; color: #64748b;">'
-            'Nessun nuovo bando con link diretto pubblicato nei flussi odierni. '
-            'Consulta le bacheche ufficiali Pharma e Atenei qui sotto per i bandi aperti!'
+            'Nessun nuovo bando pubblicato nei flussi odierni. '
+            'Consulta i portali ufficiali Pharma e Atenei qui sotto per le opportunità aperte!'
             '</td></tr>'
         )
 
@@ -403,8 +340,8 @@ def genera_html(lista_filtrata):
         <h1>🧬 Monitor Opportunità Junior, Dottorati & Pharma — Francesca Bizzocchi</h1>
         <div class="meta">
             <strong>Profilo:</strong> Biologa Abilitata (LM-6) &bull; Master in Patologia Molecolare Predittiva in Oncologia (UniTO) &bull; NGS, PCR/FISH, Colture hPSC 2D/3D, Microscopia Confocale<br>
-            <strong>Target:</strong> Bandi di Dottorato (PhD), Borse/Assegni Atenei & IRCCS, Posizioni Junior Pharma/Biotech (Nord, Centro, Lazio, Campania e Abruzzo)<br>
-            <strong>Ultimo aggiornamento automatico:</strong> {ora_aggiornamento} ({contatore_valide} bandi/offerte con link diretto)
+            <strong>Target:</strong> Bandi di Dottorato (PhD), Borse/Assegni Atenei & IRCCS (Gazzetta Ufficiale / CNR), Posizioni Junior Pharma/Biotech (Nord, Centro, Lazio, Campania e Abruzzo)<br>
+            <strong>Ultimo aggiornamento automatico:</strong> {ora_aggiornamento} ({contatore_valide} opportunità trovate)
         </div>
 
         <div class="filter-bar">
@@ -421,7 +358,7 @@ def genera_html(lista_filtrata):
                     <th>Categoria / Ente</th>
                     <th>Posizione e Pertinenza CV</th>
                     <th>Scadenza</th>
-                    <th>Link Diretto</th>
+                    <th>Link</th>
                 </tr>
             </thead>
             <tbody>
@@ -429,103 +366,99 @@ def genera_html(lista_filtrata):
             </tbody>
         </table>
 
-        <h2>💊 Principali Pharma & Biotech — Portali Carriere Ufficiali</h2>
+        <h2>💊 Principali Pharma & Biotech — Siti Ufficiali (Sito Principale)</h2>
         <div class="grid-cards">
             <a href="https://www.chiesi.com/it/lavora-con-noi.html" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Chiesi Farmaceutici (Lavora con noi) ↗</div>
+                <div class="card-title">Chiesi Farmaceutici ↗</div>
                 <div class="card-sub">Parma &bull; R&D, Biotech, Quality, Clinical</div>
             </a>
-            <a href="https://jobs.chiesi.com/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Chiesi Jobs Portal (Posizioni Aperte) ↗</div>
-                <div class="card-sub">Ricerca diretta offerte aperte Chiesi</div>
+            <a href="https://www.menarini.com/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Gruppo Menarini ↗</div>
+                <div class="card-sub">Firenze / Bologna / L'Aquila &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://www.menarini.com/it-it/carriere" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Gruppo Menarini (Carriere) ↗</div>
-                <div class="card-sub">Firenze / Bologna / L'Aquila &bull; R&D Oncologia & Pharma</div>
+            <a href="https://www.zambon.com/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Zambon ↗</div>
+                <div class="card-sub">Milano / Vicenza &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://www.zambon.com/it/carriere" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Zambon (Carriere) ↗</div>
-                <div class="card-sub">Milano / Vicenza &bull; R&D & Quality Control</div>
+            <a href="https://www.alfasigma.com/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Alfasigma ↗</div>
+                <div class="card-sub">Bologna / Alanno (PE) / Pomezia &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://careers.alfasigma.com/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Alfasigma (Careers) ↗</div>
-                <div class="card-sub">Bologna / Alanno (PE) / Pomezia &bull; Pharma & R&D</div>
+            <a href="https://www.dompe.com/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Dompé Farmaceutici ↗</div>
+                <div class="card-sub">Milano / L'Aquila / Napoli &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://www.dompe.com/it/carriere" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Dompé Farmaceutici (Carriere) ↗</div>
-                <div class="card-sub">Milano / L'Aquila / Napoli &bull; Biotech & Ricerca</div>
+            <a href="https://www.recordati.com/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Recordati ↗</div>
+                <div class="card-sub">Milano &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://recordati.com/careers/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Recordati (Careers) ↗</div>
-                <div class="card-sub">Milano &bull; Ricerca & Sviluppo Farmaceutico</div>
+            <a href="https://diasorin.com/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">DiaSorin ↗</div>
+                <div class="card-sub">Piemonte / Lombardia &bull; Diagnostica Molecolare</div>
             </a>
-            <a href="https://diasorin.com/en/careers" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">DiaSorin (Careers) ↗</div>
-                <div class="card-sub">Piemonte / Lombardia &bull; Diagnostica Molecolare & Oncologia</div>
+            <a href="https://www.roche.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Roche Italia ↗</div>
+                <div class="card-sub">Monza / Roma &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://careers.roche.com/global/en" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Roche (Careers) ↗</div>
-                <div class="card-sub">Monza / Roma &bull; Oncologia, Diagnostics & NGS</div>
+            <a href="https://www.thermofisher.com/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Thermo Fisher Scientific ↗</div>
+                <div class="card-sub">Monza / Milano &bull; NGS & Biologia Molecolare</div>
             </a>
-            <a href="https://jobs.thermofisher.com/global/en" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Thermo Fisher Scientific (Jobs) ↗</div>
-                <div class="card-sub">Monza / Milano &bull; NGS, Biologia Molecolare & Lab</div>
+            <a href="https://www.eurofins.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Eurofins Italia / Genoma ↗</div>
+                <div class="card-sub">Milano / Roma &bull; Genomica & Analisi</div>
             </a>
-            <a href="https://www.eurofins.it/carriere/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Eurofins Italia / Genoma (Carriere) ↗</div>
-                <div class="card-sub">Milano / Roma &bull; Genomica, NGS & Analisi</div>
+            <a href="https://www.novartis.com/it-it" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Novartis Italia ↗</div>
+                <div class="card-sub">Milano / Torre Annunziata (NA) &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://www.novartis.com/it-it/carriere" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Novartis Italia (Carriere) ↗</div>
-                <div class="card-sub">Milano / Torre Annunziata (NA) &bull; Oncologia & Pharma</div>
+            <a href="https://www.sanofi.it/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Sanofi Italia ↗</div>
+                <div class="card-sub">Milano / Anagni (FR) / Scoppito (AQ) &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://jobs.sanofi.com/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Sanofi (Jobs) ↗</div>
-                <div class="card-sub">Milano / Anagni (FR) / Scoppito (AQ) &bull; Pharma & Biotech</div>
-            </a>
-            <a href="https://www.angelinipharma.com/it/carriere/" target="_blank" rel="noopener noreferrer" class="card-link">
-                <div class="card-title">Angelini Pharma (Carriere) ↗</div>
-                <div class="card-sub">Roma / Ancona &bull; Ricerca, Qualità & Medical</div>
+            <a href="https://www.angelinipharma.com/" target="_blank" rel="noopener noreferrer" class="card-link">
+                <div class="card-title">Angelini Pharma ↗</div>
+                <div class="card-sub">Roma / Ancona &bull; Sito Ufficiale</div>
             </a>
         </div>
 
-        <h2>🎓 Bandi Dottorato & Ricerca — Principali Atenei</h2>
+        <h2>🎓 Principali Atenei & Portale Bandi — Siti Ufficiali</h2>
         <div class="grid-cards">
-            <a href="https://www.unipr.it/dottorati-di-ricerca" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.unipr.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Università di Parma (UniPR) ↗</div>
-                <div class="card-sub">Bandi Dottorato di Ricerca & Assegni</div>
+                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
             </a>
-            <a href="https://www.unimore.it/it/didattica/dottorati-di-ricerca" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.unimore.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Univ. Modena e Reggio Emilia (UNIMORE) ↗</div>
-                <div class="card-sub">Dottorati & Borse Scienze della Vita</div>
+                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
             </a>
-            <a href="https://www.unibo.it/it/didattica/dottorati" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.unibo.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Università di Bologna (UniBO) ↗</div>
-                <div class="card-sub">Dottorati di Ricerca & Bandi Biomedici</div>
+                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
             </a>
-            <a href="https://www.unito.it/didattica/dottorati-di-ricerca" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.unito.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Università di Torino (UniTO) ↗</div>
-                <div class="card-sub">Dottorati Oncologia & Scienze Biomediche</div>
+                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
             </a>
-            <a href="https://www.unimi.it/it/corsi/corsi-post-laurea-e-formazione-continua/dottorati-di-ricerca-phd" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.unimi.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Università Statale di Milano (UniMI) ↗</div>
-                <div class="card-sub">Bandi PhD & Assegni di Ricerca</div>
+                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
             </a>
-            <a href="https://www.unipd.it/dottorato" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.unipd.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Università di Padova (UniPD) ↗</div>
-                <div class="card-sub">Bandi Dottorato & Ricerca Molecolare</div>
+                <div class="card-sub">Sito Ufficiale &bull; Area Dottorati & Bandi</div>
             </a>
-            <a href="https://www.uniroma1.it/it/pagina/dottorati-di-ricerca" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.uniroma1.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Sapienza Università di Roma ↗</div>
-                <div class="card-sub">Lazio &bull; Bandi Dottorato Area Biomedica</div>
+                <div class="card-sub">Lazio &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://www.unina.it/didattica/post-laurea/dottorati-di-ricerca" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.unina.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Univ. Federico II di Napoli ↗</div>
-                <div class="card-sub">Campania &bull; Dottorati Oncologia & Biologia</div>
+                <div class="card-sub">Campania &bull; Sito Ufficiale</div>
             </a>
-            <a href="https://www.unich.it/didattica/post-lauream/dottorati-di-ricerca" target="_blank" rel="noopener noreferrer" class="card-link">
+            <a href="https://www.unich.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Univ. Chieti-Pescara (Ud'A) ↗</div>
-                <div class="card-sub">Abruzzo &bull; Dottorati Scienze Biomediche</div>
+                <div class="card-sub">Abruzzo &bull; Sito Ufficiale</div>
             </a>
             <a href="https://bandi.mur.gov.it/" target="_blank" rel="noopener noreferrer" class="card-link">
                 <div class="card-title">Portale Nazionale MUR Bandi ↗</div>
@@ -561,4 +494,4 @@ if __name__ == "__main__":
     voci = scarica_fonti()
     opportunita_approvate = filtra_con_ai(client, voci)
     genera_html(opportunita_approvate)
-    print(f"Completato! Analizzate {len(voci)} voci con link diretto, selezionate {len(opportunita_approvate)} opportunità.")
+    print(f"Completato! Analizzate {len(voci)} voci, selezionate {len(opportunita_approvate)} opportunità.")
