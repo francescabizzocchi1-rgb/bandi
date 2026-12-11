@@ -1,8 +1,8 @@
 import os
 import json
-import requests
 from datetime import datetime
 from google import genai
+from google.genai import types
 from pydantic import BaseModel
 
 # ==========================================
@@ -30,75 +30,58 @@ LAUREA_TARGET = (
 )
 
 # ==========================================
-# 2. SCARICAMENTO BANDI DA inPA
+# 2. RICERCA BANDI ATTIVI TRAMITE GEMINI + GOOGLE SEARCH
 # ==========================================
-def scarica_bandi_inpa():
-    url = "https://portale.inpa.gov.it/concorsi-smart/api/out/search/public"
-    headers = {
-        "Content-Type": "application/json",
-        "User-Agent": "Mozilla/5.0"
-    }
-    # Scarica gli ultimi 150 bandi aperti ordinati per data di pubblicazione
-    payload = {
-        "text": "",
-        "page": 0,
-        "size": 150,
-        "sort": "dataPubblicazione,DESC",
-        "status": ["OPEN"]
-    }
-    response = requests.post(url, json=payload, headers=headers, timeout=30)
-    response.raise_for_status()
-    return response.json().get("content", [])
-
-# ==========================================
-# 3. FILTRO INTELLIGENTE CON AI
-# ==========================================
-class ValutazioneBando(BaseModel):
-    idoneo: bool
+class BandoTrovato(BaseModel):
+    ente: str
+    regione: str
+    titolo: str
     motivo_breve: str
-    titolo_pulito: str
+    scadenza: str
+    link: str
 
-def valuta_con_ai(client, bando):
-    titolo = bando.get("titolo", "")
-    descrizione = bando.get("descrizione", "")
-    requisiti = bando.get("requisiti", "")
+class ListaBandi(BaseModel):
+    bandi: list[BandoTrovato]
+
+def cerca_bandi_con_ai(client):
+    oggi = datetime.now().strftime("%d/%m/%Y")
+    regioni_str = ", ".join(REGIONI_TARGET)
     
     prompt = f"""
-    Analizza questo bando pubblico e determina se una candidata con questo profilo può partecipare:
-    PROFILO CANDIDATA: {LAUREA_TARGET}
-    AMBITI DI INTERESSE PRIORITARI: Biologia molecolare, genomica, oncologia, anatomia patologica, diagnostica molecolare, ricerca biomedica, laboratorio analisi, biobanche, istruzione/ricerca scientifica.
-    
-    DATI DEL BANDO:
-    - Titolo: {titolo}
-    - Descrizione: {descrizione[:1500]}
-    - Requisiti: {requisiti[:1500]}
-    
-    Regole di selezione:
-    - Rispondi idoneo=true se il bando richiede la laurea LM-6 (Biologia), una laurea equipollente/affine (es. Biotecnologie LM-9), una laurea triennale in Biologia (L-13) o Scienze Biologiche, oppure se è aperto a qualsiasi laurea (es. profili amministrativi/gestionali generici) o richiede solo diploma/licenza media.
-    - Rispondi idoneo=true anche per borse di studio, assegni di ricerca o incarichi in ambito oncologico, genomico, biomolecolare o di patologia molecolare accessibili ai biologi.
-    - Rispondi idoneo=false se richiede chiaramente una laurea diversa ed esclusiva (es. Medicina e Chirurgia, Infermieristica, Farmacia, Ingegneria, Giurisprudenza, Economia) oppure l'iscrizione a un albo professionale diverso da quello dei Biologi.
-    - Nota bene: molti bandi sanitari richiedono la specializzazione post-laurea (es. Patologia Clinica e Biochimica Clinica, Genetica Medica) o l'iscrizione all'Ordine dei Biologi: se il bando richiede espressamente la Scuola di Specializzazione, segnalalo in 'motivo_breve' ma metti comunque idoneo=true così la candidata può valutarlo.
-    - In 'motivo_breve' scrivi max 12 parole sul requisito richiesto (es. "Richiesta LM-6/equipollenti + abilitazione Biologi" oppure "Borsa ricerca oncologia - LM-6").
-    - In 'titolo_pulito' riassumi l'oggetto del concorso in modo chiaro (max 15 parole).
+    Oggi è il {oggi}. Cerca sul web (in particolare su inpa.gov.it, Gazzetta Ufficiale, siti di Aziende Sanitarie/Ospedaliere, IRCCS, CNR e Università) i concorsi pubblici, avvisi, borse di studio o assegni di ricerca ATTUALMENTE APERTI (con scadenza uguale o successiva al {oggi}).
+
+    PROFILO DELLA CANDIDATA:
+    - Titolo: {LAUREA_TARGET}
+    - Ambiti prioritari: Biologia molecolare, genomica, oncologia, anatomia patologica, diagnostica molecolare, ricerca biomedica, laboratorio analisi, biobanche, dirigente biologo, ricercatore sanitario.
+    - Regioni ammesse: {regioni_str}.
+
+    REGOLE RIGIDE:
+    1. Includi SOLO bandi non ancora scaduti (scadenza >= {oggi}) situati nelle regioni sopra indicate.
+    2. Includi bandi per Biologi (LM-6), Biotecnologi (LM-9) o lauree equipollenti/affini, anche se richiedono iscrizione all'Ordine dei Biologi o Scuola di Specializzazione (segnalalo in 'motivo_breve').
+    3. Escludi bandi esclusivamente per Medici, Infermieri, Farmacisti, Tecnici di Laboratorio (se non aperti anche ai laureati LM-6), Ingegneri o profili non scientifici/non attinenti.
+    4. Fornisci l'URL diretto reale della pagina del bando o del portale inPA dove è pubblicato (non inventare link).
+    5. Formatta 'scadenza' come YYYY-MM-DD (es. 2026-12-31) oppure 'N/D' se non indicata.
+    6. In 'motivo_breve' scrivi max 12 parole sul requisito principale (es. "Dirigente Biologo - LM-6 + Specializzazione" oppure "Borsa ricerca oncologia - LM-6/LM-9").
+
+    Trova quanti più bandi pertinenti e realmente attivi possibile (almeno 10-20 se disponibili).
     """
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            tools=[{"google_search": {}}],
+            response_mime_type="application/json",
+            response_schema=ListaBandi,
+            temperature=0.1,
+        ),
+    )
     
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-            config={
-                "response_mime_type": "application/json",
-                "response_schema": ValutazioneBando,
-                "temperature": 0.1,
-            },
-        )
-        return json.loads(response.text)
-    except Exception as e:
-        print(f"Errore AI su bando {bando.get('id')}: {e}")
-        return {"idoneo": True, "motivo_breve": "Da verificare manualmente", "titolo_pulito": titolo[:80]}
+    dati = json.loads(response.text)
+    return dati.get("bandi", [])
 
 # ==========================================
-# 4. GENERAZIONE PAGINA HTML
+# 3. GENERAZIONE PAGINA HTML
 # ==========================================
 def genera_html(bandi_filtrati):
     ora_aggiornamento = datetime.now().strftime("%d/%m/%Y alle %H:%M")
@@ -110,7 +93,7 @@ def genera_html(bandi_filtrati):
             <td><strong>{b['ente']}</strong><br><span class="regione">{b['regione']}</span></td>
             <td>
                 <div class="titolo">{b['titolo']}</div>
-                <div class="requisito">🧬 {b['motivo']}</div>
+                <div class="requisito">🧬 {b['motivo_breve']}</div>
             </td>
             <td class="scadenza">{b['scadenza']}</td>
             <td><a href="{b['link']}" target="_blank" class="btn">Apri Bando ↗</a></td>
@@ -145,7 +128,7 @@ def genera_html(bandi_filtrati):
 </head>
 <body>
     <div class="container">
-        <h1>🧬 Bandi inPA — Biologia & Ricerca (Nord e Centro Italia)</h1>
+        <h1>🧬 Bandi Selezionati — Biologia & Ricerca (Nord e Centro Italia)</h1>
         <div class="meta">
             <strong>Profilo:</strong> LM-6 Biologia (Scienze biomolecolari, genomiche e cellulari) &bull; Master in Patologia Molecolare Predittiva in Oncologia<br>
             <strong>Regioni monitorate:</strong> Nord e Centro Italia (12 regioni)<br>
@@ -176,31 +159,9 @@ def genera_html(bandi_filtrati):
 # ==========================================
 if __name__ == "__main__":
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    bandi_grezzi = scarica_bandi_inpa()
-    bandi_approvati = []
-
-    for b in bandi_grezzi:
-        # 1. Filtro geografico
-        regioni_bando = [r.get("descrizione", "") for r in b.get("regioni", [])]
-        if not any(reg.lower() in [rb.lower() for rb in regioni_bando] for reg in REGIONI_TARGET):
-            continue
-
-        # 2. Filtro AI sulla classe di laurea e ambito
-        valutazione = valuta_con_ai(client, b)
-        if valutazione.get("idoneo"):
-            scadenza_raw = b.get("dataScadenza", "")
-            scadenza_fmt = scadenza_raw[:10] if scadenza_raw else "N/D"
-            
-            bandi_approvati.append({
-                "ente": b.get("enteRiferimento", {}).get("denominazione", "Ente Pubblico"),
-                "regione": ", ".join(regioni_bando),
-                "titolo": valutazione.get("titolo_pulito", b.get("titolo")),
-                "motivo": valutazione.get("motivo_breve", ""),
-                "scadenza": scadenza_fmt,
-                "link": f"https://www.inpa.gov.it/bandi-e-avvisi/dettaglio-bando-avviso/?concorso_id={b.get('id')}"
-            })
-
+    bandi_approvati = cerca_bandi_con_ai(client)
+    
     # Ordina per scadenza più vicina
-    bandi_approvati.sort(key=lambda x: x["scadenza"])
+    bandi_approvati.sort(key=lambda x: x.get("scadenza", "9999-99-99"))
     genera_html(bandi_approvati)
     print(f"Fatto! Generati {len(bandi_approvati)} bandi in index.html.")
