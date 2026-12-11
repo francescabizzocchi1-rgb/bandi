@@ -21,11 +21,16 @@ LAUREA_TARGET = (
     "e Master in Patologia Molecolare Predittiva in Oncologia"
 )
 
-# Fonti RSS pubbliche ufficiali (zero blocchi API, zero costi)
 FEED_RSS = [
     ("Gazzetta Ufficiale - Concorsi", "https://www.gazzettaufficiale.it/rss/S4"),
     ("CNR - Bandi e Concorsi", "https://www.urp.cnr.it/rss/bandi.xml"),
-    ("MUR - Bandi Ricerca e Università", "https://www.mur.gov.it/it/rss.xml"),
+]
+
+# Elenco modelli in ordine di priorità (se uno è congestionato 503, passa subito al successivo)
+MODELLI_DISPONIBILI = [
+    "gemini-3.5-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash",
 ]
 
 # ==========================================
@@ -57,7 +62,7 @@ def scarica_feed_pubblici():
     return voci
 
 # ==========================================
-# 3. FILTRAGGIO CON GEMINI (TIER GRATUITO)
+# 3. FILTRAGGIO CON GEMINI (CON FALLBACK AUTOMATICO)
 # ==========================================
 class BandoTrovato(BaseModel):
     ente: str
@@ -78,7 +83,7 @@ def filtra_bandi_con_ai(client, voci_grezze):
         return []
 
     prompt = f"""
-    Oggi è il {oggi}. Analizza questo elenco di avvisi ufficiali appena estratti da Gazzetta Ufficiale, CNR e MUR, e seleziona SOLO quelli compatibili con la candidata.
+    Oggi è il {oggi}. Analizza questo elenco di avvisi ufficiali appena estratti da Gazzetta Ufficiale e CNR, e seleziona SOLO quelli compatibili con la candidata.
 
     PROFILO CANDIDATA:
     - Titolo: {LAUREA_TARGET}
@@ -96,18 +101,27 @@ def filtra_bandi_con_ai(client, voci_grezze):
     {json.dumps(voci_grezze, ensure_ascii=False)}
     """
 
-    response = client.models.generate_content(
-       model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config={
-            "response_mime_type": "application/json",
-            "response_schema": ListaBandi,
-            "temperature": 0.1,
-        },
-    )
+    ultimo_errore = None
+    for modello in MODELLI_DISPONIBILI:
+        try:
+            print(f"Tentativo con modello: {modello}...")
+            response = client.models.generate_content(
+                model=modello,
+                contents=prompt,
+                config={
+                    "response_mime_type": "application/json",
+                    "response_schema": ListaBandi,
+                    "temperature": 0.1,
+                },
+            )
+            dati = json.loads(response.text)
+            print(f"Successo con {modello}!")
+            return dati.get("bandi", [])
+        except Exception as e:
+            print(f"Modello {modello} non disponibile ({e}), passo al successivo...")
+            ultimo_errore = e
 
-    dati = json.loads(response.text)
-    return dati.get("bandi", [])
+    raise RuntimeError(f"Tutti i modelli sono temporaneamente occupati. Ultimo errore: {ultimo_errore}")
 
 # ==========================================
 # 4. GENERAZIONE PAGINA HTML
@@ -165,7 +179,7 @@ def genera_html(bandi_filtrati):
         <h1>🧬 Bandi Selezionati — Biologia & Ricerca (Nord e Centro Italia)</h1>
         <div class="meta">
             <strong>Profilo:</strong> LM-6 Biologia (Scienze biomolecolari, genomiche e cellulari) &bull; Master in Patologia Molecolare Predittiva in Oncologia<br>
-            <strong>Fonti monitorate:</strong> Gazzetta Ufficiale (4ª Serie Concorsi), CNR, MUR<br>
+            <strong>Fonti monitorate:</strong> Gazzetta Ufficiale (4ª Serie Concorsi), CNR<br>
             <strong>Ultimo aggiornamento automatico:</strong> {ora_aggiornamento} ({len(bandi_filtrati)} bandi pertinenti trovati)
         </div>
         <table>
