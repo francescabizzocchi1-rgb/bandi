@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -26,13 +27,6 @@ FEED_RSS = [
     ("CNR - Bandi e Concorsi", "https://www.urp.cnr.it/rss/bandi.xml"),
 ]
 
-# Elenco modelli in ordine di priorità (se uno è congestionato 503, passa subito al successivo)
-MODELLI_DISPONIBILI = [
-    "gemini-3.5-flash-lite",
-    "gemini-3-flash-preview",
-    "gemini-2.5-flash",
-]
-
 # ==========================================
 # 2. RACCOLTA DATI DAI FEED PUBBLICI
 # ==========================================
@@ -45,7 +39,7 @@ def scarica_feed_pubblici():
             with urllib.request.urlopen(req, timeout=15) as resp:
                 xml_data = resp.read()
             root = ET.fromstring(xml_data)
-            for item in root.findall(".//item")[:40]:
+            for item in root.findall(".//item")[:50]:
                 titolo = item.findtext("title") or ""
                 link = item.findtext("link") or ""
                 desc = item.findtext("description") or ""
@@ -53,7 +47,7 @@ def scarica_feed_pubblici():
                 voci.append({
                     "fonte": fonte,
                     "titolo": titolo.strip(),
-                    "descrizione": desc.strip()[:400],
+                    "descrizione": desc.strip()[:450],
                     "data_pubblicazione": pub_date.strip(),
                     "link": link.strip()
                 })
@@ -62,7 +56,7 @@ def scarica_feed_pubblici():
     return voci
 
 # ==========================================
-# 3. FILTRAGGIO CON GEMINI (CON FALLBACK AUTOMATICO)
+# 3. FILTRAGGIO CON GEMINI (CON ATTESA + PARACADUTE)
 # ==========================================
 class BandoTrovato(BaseModel):
     ente: str
@@ -75,6 +69,22 @@ class BandoTrovato(BaseModel):
 class ListaBandi(BaseModel):
     bandi: list[BandoTrovato]
 
+def filtro_parole_chiave_riserva(voci_grezze):
+    parole = ["biolog", "oncolog", "molecol", "genomic", "ricerc", "sanitar", "patolog", "biotecnolog", "laborator"]
+    risultati = []
+    for v in voci_grezze:
+        testo = (v["titolo"] + " " + v["descrizione"]).lower()
+        if any(p in testo for p in parole):
+            risultati.append({
+                "ente": v["fonte"],
+                "regione": "Nazionale / Vedi bando",
+                "titolo": v["titolo"],
+                "motivo_breve": "Selezionato per parole chiave (Biologia/Ricerca)",
+                "scadenza": "Vedi bando",
+                "link": v["link"]
+            })
+    return risultati
+
 def filtra_bandi_con_ai(client, voci_grezze):
     oggi = datetime.now().strftime("%d/%m/%Y")
     regioni_str = ", ".join(REGIONI_TARGET)
@@ -83,7 +93,7 @@ def filtra_bandi_con_ai(client, voci_grezze):
         return []
 
     prompt = f"""
-    Oggi è il {oggi}. Analizza questo elenco di avvisi ufficiali appena estratti da Gazzetta Ufficiale e CNR, e seleziona SOLO quelli compatibili con la candidata.
+    Oggi è il {oggi}. Analizza questo elenco di avvisi ufficiali estratti da Gazzetta Ufficiale e CNR, e seleziona SOLO quelli compatibili con la candidata.
 
     PROFILO CANDIDATA:
     - Titolo: {LAUREA_TARGET}
@@ -91,22 +101,22 @@ def filtra_bandi_con_ai(client, voci_grezze):
     - Regioni ammesse: {regioni_str} (includi anche bandi nazionali se la sede può essere in queste regioni).
 
     REGOLE:
-    1. Escludi bandi per soli Medici, Infermieri, Tecnici di laboratorio (se non aperti anche a laureati magistrali LM-6/LM-9), amministrativi, ingegneri o sedi esclusivamente nel Sud Italia/Isole.
+    1. Escludi bandi per soli Medici, Infermieri, amministrativi, ingegneri o sedi esclusivamente nel Sud Italia/Isole.
     2. Deduci 'ente' e 'regione' dal testo (se nazionale o non specificata scrivi "Nazionale / Varie").
-    3. Estrai la 'scadenza' nel formato YYYY-MM-DD se presente nel testo, altrimenti scrivi "Vedi bando".
+    3. Estrai la 'scadenza' nel formato YYYY-MM-DD se presente, altrimenti scrivi "Vedi bando".
     4. Usa esattamente il campo 'link' fornito nei dati in ingresso.
-    5. In 'motivo_breve' indica in max 10 parole il profilo richiesto (es. "Dirigente Biologo - LM-6 + Specializzazione").
+    5. In 'motivo_breve' indica in max 10 parole il profilo richiesto.
 
-    ELENCO AVVISI DA ANALIZZARE:
+    ELENCO AVVISI:
     {json.dumps(voci_grezze, ensure_ascii=False)}
     """
 
-    ultimo_errore = None
-    for modello in MODELLI_DISPONIBILI:
+    # Riprova fino a 4 volte aspettando che passi l'eventuale picco 503
+    for tentativo in range(1, 5):
         try:
-            print(f"Tentativo con modello: {modello}...")
+            print(f"Tentativo AI {tentativo}/4 con gemini-3.5-flash-lite...")
             response = client.models.generate_content(
-                model=modello,
+                model="gemini-3.5-flash-lite",
                 contents=prompt,
                 config={
                     "response_mime_type": "application/json",
@@ -115,13 +125,15 @@ def filtra_bandi_con_ai(client, voci_grezze):
                 },
             )
             dati = json.loads(response.text)
-            print(f"Successo con {modello}!")
+            print("Filtraggio AI completato con successo!")
             return dati.get("bandi", [])
         except Exception as e:
-            print(f"Modello {modello} non disponibile ({e}), passo al successivo...")
-            ultimo_errore = e
+            print(f"Server occupato al tentativo {tentativo}: {e}")
+            if tentativo < 4:
+                time.sleep(20)
 
-    raise RuntimeError(f"Tutti i modelli sono temporaneamente occupati. Ultimo errore: {ultimo_errore}")
+    print("Server Google molto congestionati: applico filtro locale di riserva.")
+    return filtro_parole_chiave_riserva(voci_grezze)
 
 # ==========================================
 # 4. GENERAZIONE PAGINA HTML
