@@ -1,36 +1,63 @@
 import os
 import json
+import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from google import genai
-from google.genai import types
 from pydantic import BaseModel
 
 # ==========================================
 # 1. CONFIGURAZIONE PERSONALE
 # ==========================================
 REGIONI_TARGET = [
-    "Valle d'Aosta",
-    "Piemonte",
-    "Liguria",
-    "Lombardia",
-    "Trentino-Alto Adige",
-    "Veneto",
-    "Friuli-Venezia Giulia",
-    "Emilia-Romagna",
-    "Toscana",
-    "Umbria",
-    "Marche",
-    "Lazio"
+    "Valle d'Aosta", "Piemonte", "Liguria", "Lombardia",
+    "Trentino-Alto Adige", "Veneto", "Friuli-Venezia Giulia",
+    "Emilia-Romagna", "Toscana", "Umbria", "Marche", "Lazio"
 ]
 
 LAUREA_TARGET = (
     "Laurea Magistrale LM-6 (Biologia - Scienze biomolecolari, genomiche e cellulari), "
-    "lauree equipollenti/affini (es. Biotecnologie LM-9, Scienze della Nutrizione LM-61, "
-    "Biologia triennale L-13 se sufficiente) e Master in Patologia Molecolare Predittiva in Oncologia"
+    "lauree equipollenti/affini (Biotecnologie LM-9, Scienze della Nutrizione LM-61, L-13) "
+    "e Master in Patologia Molecolare Predittiva in Oncologia"
 )
 
+# Fonti RSS pubbliche ufficiali (zero blocchi API, zero costi)
+FEED_RSS = [
+    ("Gazzetta Ufficiale - Concorsi", "https://www.gazzettaufficiale.it/rss/S4"),
+    ("CNR - Bandi e Concorsi", "https://www.urp.cnr.it/rss/bandi.xml"),
+    ("MUR - Bandi Ricerca e Università", "https://www.mur.gov.it/it/rss.xml"),
+]
+
 # ==========================================
-# 2. RICERCA BANDI ATTIVI TRAMITE GEMINI + GOOGLE SEARCH
+# 2. RACCOLTA DATI DAI FEED PUBBLICI
+# ==========================================
+def scarica_feed_pubblici():
+    voci = []
+    headers = {"User-Agent": "Mozilla/5.0"}
+    for fonte, url in FEED_RSS:
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                xml_data = resp.read()
+            root = ET.fromstring(xml_data)
+            for item in root.findall(".//item")[:40]:
+                titolo = item.findtext("title") or ""
+                link = item.findtext("link") or ""
+                desc = item.findtext("description") or ""
+                pub_date = item.findtext("pubDate") or ""
+                voci.append({
+                    "fonte": fonte,
+                    "titolo": titolo.strip(),
+                    "descrizione": desc.strip()[:400],
+                    "data_pubblicazione": pub_date.strip(),
+                    "link": link.strip()
+                })
+        except Exception as e:
+            print(f"Avviso su fonte {fonte}: {e}")
+    return voci
+
+# ==========================================
+# 3. FILTRAGGIO CON GEMINI (TIER GRATUITO)
 # ==========================================
 class BandoTrovato(BaseModel):
     ente: str
@@ -43,49 +70,51 @@ class BandoTrovato(BaseModel):
 class ListaBandi(BaseModel):
     bandi: list[BandoTrovato]
 
-def cerca_bandi_con_ai(client):
+def filtra_bandi_con_ai(client, voci_grezze):
     oggi = datetime.now().strftime("%d/%m/%Y")
     regioni_str = ", ".join(REGIONI_TARGET)
-    
+
+    if not voci_grezze:
+        return []
+
     prompt = f"""
-    Oggi è il {oggi}. Cerca sul web (in particolare su inpa.gov.it, Gazzetta Ufficiale, siti di Aziende Sanitarie/Ospedaliere, IRCCS, CNR e Università) i concorsi pubblici, avvisi, borse di studio o assegni di ricerca ATTUALMENTE APERTI (con scadenza uguale o successiva al {oggi}).
+    Oggi è il {oggi}. Analizza questo elenco di avvisi ufficiali appena estratti da Gazzetta Ufficiale, CNR e MUR, e seleziona SOLO quelli compatibili con la candidata.
 
-    PROFILO DELLA CANDIDATA:
+    PROFILO CANDIDATA:
     - Titolo: {LAUREA_TARGET}
-    - Ambiti prioritari: Biologia molecolare, genomica, oncologia, anatomia patologica, diagnostica molecolare, ricerca biomedica, laboratorio analisi, biobanche, dirigente biologo, ricercatore sanitario.
-    - Regioni ammesse: {regioni_str}.
+    - Ambiti: Biologia, biologia molecolare, genomica, oncologia, anatomia patologica, ricerca biomedica, laboratorio analisi, dirigente biologo, ricercatore, assegno di ricerca, borsa di studio.
+    - Regioni ammesse: {regioni_str} (includi anche bandi nazionali se la sede può essere in queste regioni).
 
-    REGOLE RIGIDE:
-    1. Includi SOLO bandi non ancora scaduti (scadenza >= {oggi}) situati nelle regioni sopra indicate.
-    2. Includi bandi per Biologi (LM-6), Biotecnologi (LM-9) o lauree equipollenti/affini, anche se richiedono iscrizione all'Ordine dei Biologi o Scuola di Specializzazione (segnalalo in 'motivo_breve').
-    3. Escludi bandi esclusivamente per Medici, Infermieri, Farmacisti, Tecnici di Laboratorio (se non aperti anche ai laureati LM-6), Ingegneri o profili non scientifici/non attinenti.
-    4. Fornisci l'URL diretto reale della pagina del bando o del portale inPA dove è pubblicato (non inventare link).
-    5. Formatta 'scadenza' come YYYY-MM-DD (es. 2026-12-31) oppure 'N/D' se non indicata.
-    6. In 'motivo_breve' scrivi max 12 parole sul requisito principale (es. "Dirigente Biologo - LM-6 + Specializzazione" oppure "Borsa ricerca oncologia - LM-6/LM-9").
+    REGOLE:
+    1. Escludi bandi per soli Medici, Infermieri, Tecnici di laboratorio (se non aperti anche a laureati magistrali LM-6/LM-9), amministrativi, ingegneri o sedi esclusivamente nel Sud Italia/Isole.
+    2. Deduci 'ente' e 'regione' dal testo (se nazionale o non specificata scrivi "Nazionale / Varie").
+    3. Estrai la 'scadenza' nel formato YYYY-MM-DD se presente nel testo, altrimenti scrivi "Vedi bando".
+    4. Usa esattamente il campo 'link' fornito nei dati in ingresso.
+    5. In 'motivo_breve' indica in max 10 parole il profilo richiesto (es. "Dirigente Biologo - LM-6 + Specializzazione").
 
-    Trova quanti più bandi pertinenti e realmente attivi possibile (almeno 10-20 se disponibili).
+    ELENCO AVVISI DA ANALIZZARE:
+    {json.dumps(voci_grezze, ensure_ascii=False)}
     """
 
     response = client.models.generate_content(
- model="gemini-3.5-flash-lite",
+        model="gemini-2.5-flash-lite",
         contents=prompt,
-        config=types.GenerateContentConfig(
-            tools=[{"google_search": {}}],
-            response_mime_type="application/json",
-            response_schema=ListaBandi,
-            temperature=0.1,
-        ),
+        config={
+            "response_mime_type": "application/json",
+            "response_schema": ListaBandi,
+            "temperature": 0.1,
+        },
     )
-    
+
     dati = json.loads(response.text)
     return dati.get("bandi", [])
 
 # ==========================================
-# 3. GENERAZIONE PAGINA HTML
+# 4. GENERAZIONE PAGINA HTML
 # ==========================================
 def genera_html(bandi_filtrati):
     ora_aggiornamento = datetime.now().strftime("%d/%m/%Y alle %H:%M")
-    
+
     righe_html = ""
     for b in bandi_filtrati:
         righe_html += f"""
@@ -101,7 +130,12 @@ def genera_html(bandi_filtrati):
         """
 
     if not righe_html:
-        righe_html = '<tr><td colspan="4" style="text-align:center; padding: 30px;">Nessun bando compatibile trovato al momento.</td></tr>'
+        righe_html = (
+            '<tr><td colspan="4" style="text-align:center; padding: 30px; color: #64748b;">'
+            'Nessun nuovo bando per Biologia/Ricerca pubblicato nei flussi odierni di Gazzetta Ufficiale e CNR. '
+            'La pagina si aggiornerà automaticamente domani mattina.'
+            '</td></tr>'
+        )
 
     html = f"""<!DOCTYPE html>
 <html lang="it">
@@ -131,8 +165,8 @@ def genera_html(bandi_filtrati):
         <h1>🧬 Bandi Selezionati — Biologia & Ricerca (Nord e Centro Italia)</h1>
         <div class="meta">
             <strong>Profilo:</strong> LM-6 Biologia (Scienze biomolecolari, genomiche e cellulari) &bull; Master in Patologia Molecolare Predittiva in Oncologia<br>
-            <strong>Regioni monitorate:</strong> Nord e Centro Italia (12 regioni)<br>
-            <strong>Ultimo aggiornamento automatico:</strong> {ora_aggiornamento} ({len(bandi_filtrati)} bandi attivi trovati)
+            <strong>Fonti monitorate:</strong> Gazzetta Ufficiale (4ª Serie Concorsi), CNR, MUR<br>
+            <strong>Ultimo aggiornamento automatico:</strong> {ora_aggiornamento} ({len(bandi_filtrati)} bandi pertinenti trovati)
         </div>
         <table>
             <thead>
@@ -159,9 +193,7 @@ def genera_html(bandi_filtrati):
 # ==========================================
 if __name__ == "__main__":
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    bandi_approvati = cerca_bandi_con_ai(client)
-    
-    # Ordina per scadenza più vicina
-    bandi_approvati.sort(key=lambda x: x.get("scadenza", "9999-99-99"))
+    voci = scarica_feed_pubblici()
+    bandi_approvati = filtra_bandi_con_ai(client, voci)
     genera_html(bandi_approvati)
-    print(f"Fatto! Generati {len(bandi_approvati)} bandi in index.html.")
+    print(f"Completato! Analizzati {len(voci)} avvisi, selezionati {len(bandi_approvati)} bandi.")
