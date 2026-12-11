@@ -97,7 +97,7 @@ def filtra_bandi_con_ai(client, voci_grezze):
     """
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash-lite",
+       model="gemini-3.5-flash-lite",
         contents=prompt,
         config={
             "response_mime_type": "application/json",
